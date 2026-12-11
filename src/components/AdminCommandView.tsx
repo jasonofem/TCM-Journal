@@ -254,8 +254,8 @@ export default function AdminCommandView({
             Titan Capital Markets — Firm Command
           </h2>
           <p className="text-xs text-[#9398a6] mt-1">
-            Monitor live equity, daily loss limits, risk compliance, sync timestamps, and review
-            every trade across all trader desks in real time.
+            Firm totals and the execution tape use each desk’s original account only. Inspect a desk
+            and select an account to view its separate records.
           </p>
         </div>
 

@@ -59,6 +59,7 @@ export default function AutoImportPanel({
       const form = new FormData();
       form.append('file', file);
       form.append('targetTraderId', targetUser.traderId);
+      form.append('accountId', targetUser.journalAccountId || targetUser.id);
       form.append('timezoneOffsetHours', String(timezoneOffsetHours));
       form.append('defaultSetup', defaultSetup);
       form.append('defaultTimeframe', defaultTimeframe);
@@ -97,6 +98,7 @@ export default function AutoImportPanel({
           rawText,
           fileName: 'pasted-broker-report.txt',
           targetTraderId: targetUser.traderId,
+          accountId: targetUser.journalAccountId || targetUser.id,
           timezoneOffsetHours,
           defaultSetup,
           defaultTimeframe,
@@ -134,6 +136,7 @@ export default function AutoImportPanel({
           sourceType: preview.detectedFormat,
           timezoneOffsetHours,
           targetTraderId: targetUser.traderId,
+          accountId: targetUser.journalAccountId || targetUser.id,
           items: selected,
         }),
       });

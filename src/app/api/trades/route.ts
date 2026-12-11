@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentUser } from '@/lib/auth';
 import {
   createTradeRecord,
+  getAccount, listAccounts, accountProfile,
   getUserById,
   getUserByTraderId,
   listImportBatchesByUser,
@@ -30,13 +31,18 @@ export async function GET(req: NextRequest) {
     targetUser = found;
   }
 
+  const account = await getAccount(targetUser.id, req.nextUrl.searchParams.get('accountId'));
+  if (!account) return NextResponse.json({ error: 'Account not found' }, { status: 404 });
+  const accounts = await listAccounts(targetUser.id);
+  targetUser = accountProfile(targetUser, account);
   const [trades, batches] = await Promise.all([
-    listTradesByUser(targetUser.id),
-    listImportBatchesByUser(targetUser.id),
+    listTradesByUser(targetUser.id, account.id),
+    listImportBatchesByUser(targetUser.id, account.id),
   ]);
 
   return NextResponse.json({
     targetUser,
+    accounts: accounts.map(({ apiToken: _token, ...a }) => a),
     trades,
     batches,
   });
@@ -49,7 +55,7 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const body = (await req.json()) as TradeInput & { targetTraderId?: string };
+    const body = (await req.json()) as TradeInput & { targetTraderId?: string; accountId?: string };
     let targetUser = user;
     if (body.targetTraderId && body.targetTraderId !== user.traderId) {
       if (user.role !== 'admin') {
@@ -62,6 +68,8 @@ export async function POST(req: NextRequest) {
       targetUser = found;
     }
 
+    const account = await getAccount(targetUser.id, body.accountId);
+    if (!account) return NextResponse.json({ error: 'Account not found' }, { status: 404 });
     if (!body.pair || !body.entryDate || !body.entryPrice || !body.lots) {
       return NextResponse.json(
         { error: 'Pair, entry date, lots, and entry price are required.' },
@@ -70,7 +78,8 @@ export async function POST(req: NextRequest) {
     }
 
     const trade = await createTradeRecord(targetUser.id, body, {
-      timezoneOffsetHours: targetUser.timezoneOffsetHours,
+      accountId: account.id,
+      timezoneOffsetHours: account.timezoneOffsetHours,
     });
     return NextResponse.json({ trade }, { status: 201 });
   } catch (err) {

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentUser } from '@/lib/auth';
-import { getUserByTraderId, listTradesByUser } from '@/lib/db';
+import { getUserByTraderId, listTradesByUser, getAccount } from '@/lib/db';
 import { classifyImportedTrades } from '@/lib/dedupe';
 import { parsePastedOrTextReport, parseReportBuffer } from '@/lib/import-parser';
 import { ImportPreviewResponse } from '@/lib/types';
@@ -15,6 +15,7 @@ export async function POST(req: NextRequest) {
     const contentType = req.headers.get('content-type') || '';
     let fileName = 'pasted-report.txt';
     let targetTraderId: string | null = null;
+    let accountId: string | null = null;
     let timezoneOffsetHours = user.timezoneOffsetHours;
     let defaultSetup = 'H1 5050 Bounce';
     let defaultTimeframe: string | null = 'H1';
@@ -25,6 +26,7 @@ export async function POST(req: NextRequest) {
       const file = formData.get('file');
       const rawText = formData.get('rawText');
       targetTraderId = (formData.get('targetTraderId') as string) || null;
+      accountId = (formData.get('accountId') as string) || null;
       const tzParam = formData.get('timezoneOffsetHours');
       if (tzParam !== null && tzParam !== '') timezoneOffsetHours = Number(tzParam);
       if (formData.get('defaultSetup')) defaultSetup = String(formData.get('defaultSetup'));
@@ -49,12 +51,14 @@ export async function POST(req: NextRequest) {
         rawText?: string;
         fileName?: string;
         targetTraderId?: string;
+        accountId?: string;
         timezoneOffsetHours?: number;
         defaultSetup?: string;
         defaultTimeframe?: string | null;
       };
       fileName = body.fileName || 'pasted-report.txt';
       targetTraderId = body.targetTraderId || null;
+      accountId = body.accountId || null;
       if (typeof body.timezoneOffsetHours === 'number') {
         timezoneOffsetHours = body.timezoneOffsetHours;
       }
@@ -76,7 +80,9 @@ export async function POST(req: NextRequest) {
       targetUser = found;
     }
 
-    const existingTrades = await listTradesByUser(targetUser.id);
+    const account = await getAccount(targetUser.id, accountId);
+    if (!account) return NextResponse.json({ error: 'Account not found' }, { status: 404 });
+    const existingTrades = await listTradesByUser(targetUser.id, account.id);
     const rows = classifyImportedTrades(parsed.trades, existingTrades, {
       setup: defaultSetup,
       timeframe: defaultTimeframe,

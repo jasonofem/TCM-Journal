@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as XLSX from 'xlsx';
 import { hashPin, verifyPin } from '@/lib/auth';
 import { classifyImportedTrades } from '@/lib/dedupe';
@@ -292,6 +292,9 @@ describe('Smart Deduplication & Re-Upload Engine', () => {
 
 describe('Trading Math, QC Flags & PIN Security', () => {
   it('computes net P&L, equity curve, profit factor, DLL %, and QC alerts accurately', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-24T12:00:00Z'));
+    try {
     const winTrade = makeExistingTrade({
       id: 't1',
       sn: 1,
@@ -334,6 +337,7 @@ describe('Trading Math, QC Flags & PIN Security', () => {
     // Start-of-day balance before today was 5000 + 115 = 5115; 300 / 5115 = 5.865%
     expect(metrics.todayLossPct).toBeCloseTo((300 / 5115) * 100, 2);
     expect(metrics.dllBreachedToday).toBe(true);
+    } finally { vi.useRealTimers(); }
   });
 
   it('persists desks & trades in local DB and deduplicates end-to-end across re-imports', async () => {
@@ -391,6 +395,40 @@ describe('Trading Math, QC Flags & PIN Security', () => {
     } finally {
       await deleteUserRecord(user.id);
     }
+  });
+
+  it('keeps legacy records, account settings, tokens, deduplication and wipes isolated', async () => {
+    const db = await import('@/lib/db');
+    const user = await db.createUserRecord({ traderId: `ACCT-${Date.now()}`, name: 'Account test',
+      role: 'trader', pinHash: hashPin('123456'), initialCapital: 10000 });
+    const trade = { pair: 'EURUSD', position: 'Buy' as const, setup: 'H1', entryDate: '2026-11-20',
+      entryTime: '08:00', lots: 0.1, entryPrice: 1.1, brokerTicket: 'same-ticket' };
+    try {
+      const legacy = await db.createTradeRecord(user.id, trade);
+      // Pre-migration rows have no account_id; they still belong to the original account.
+      await db.dbQuery('UPDATE trades SET account_id = NULL WHERE id = $1', [legacy.id]);
+      const original = (await db.listAccounts(user.id))[0];
+      expect(original.id).toBe(user.id);
+      expect(original.apiToken).toBe(user.apiToken);
+      const demo = await db.createAccount(user, 'Demo', 5000, '123');
+      expect((await db.accountByToken(demo.apiToken))?.id).toBe(demo.id);
+      expect((await db.accountByToken(user.apiToken))?.id).toBe(original.id);
+      expect(await db.getAccount('not-the-owner', demo.id)).toBeNull();
+      expect(await db.listTradesByUser(user.id, demo.id)).toHaveLength(0);
+      const candidate = { ...trade, source: 'manual' as const };
+      await db.createTradeRecord(user.id, candidate, { accountId: demo.id });
+      expect(await db.listTradesByUser(user.id)).toHaveLength(1);
+      expect(await db.listTradesByUser(user.id, demo.id)).toHaveLength(1);
+      await db.updateAccount(user.id, demo.id, { initialCapital: 7500, accountName: 'Demo 2' });
+      expect((await db.getAccount(user.id, demo.id))?.initialCapital).toBe(7500);
+      expect((await db.getAccount(user.id))?.initialCapital).toBe(10000);
+      await db.createImportBatchRecord({ userId: user.id, accountId: demo.id, fileName: 'test',
+        sourceType: 'webhook', totalParsed: 1, insertedCount: 1, updatedCount: 0, skippedCount: 0, reportTimezoneOffset: 1 });
+      expect(await db.listImportBatchesByUser(user.id, demo.id)).toHaveLength(1);
+      expect(await db.listImportBatchesByUser(user.id)).toHaveLength(0);
+      expect(await db.deleteTradesByUser(user.id, false, demo.id)).toBe(1);
+      expect(await db.listTradesByUser(user.id)).toHaveLength(1);
+    } finally { await db.deleteUserRecord(user.id); }
   });
 
   it('builds chronological multi-desk firm equity curve, high-water mark, and drawdown', () => {

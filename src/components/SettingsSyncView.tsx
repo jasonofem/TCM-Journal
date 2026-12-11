@@ -67,12 +67,14 @@ export default function SettingsSyncView({
     setErrMsg(null);
     setBusy(true);
     try {
-      const endpoint = isSelf ? '/api/settings' : `/api/admin/traders/${targetUser.id}`;
+      const endpoint = '/api/accounts';
       const res = await fetch(endpoint, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name,
+          targetTraderId: targetUser.traderId,
+          accountId: targetUser.journalAccountId || targetUser.id,
           accountNumber: accountNumber.trim() || null,
           accountName,
           initialCapital: Number(initialCapital),
@@ -122,7 +124,7 @@ export default function SettingsSyncView({
   async function runBulk(action: 'load_examples' | 'wipe_examples' | 'wipe_all') {
     if (
       action === 'wipe_all' &&
-      !window.confirm(`Permanently delete ALL trades on ${targetUser.traderId}?`)
+      !window.confirm(`Permanently delete ALL trades in ${targetUser.accountName} on ${targetUser.traderId}?`)
     ) {
       return;
     }
@@ -133,7 +135,7 @@ export default function SettingsSyncView({
       const res = await fetch('/api/trades/bulk', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, targetTraderId: targetUser.traderId }),
+        body: JSON.stringify({ action, targetTraderId: targetUser.traderId, accountId: targetUser.journalAccountId || targetUser.id }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -163,6 +165,7 @@ export default function SettingsSyncView({
         body: JSON.stringify({
           action: 'restore_json',
           targetTraderId: targetUser.traderId,
+          accountId: targetUser.journalAccountId || targetUser.id,
           jsonPayload: text,
         }),
       });
@@ -181,13 +184,13 @@ export default function SettingsSyncView({
   async function regenerateWebhookToken() {
     setBusy(true);
     try {
-      const res = await fetch('/api/settings', {
+      const res = await fetch('/api/accounts', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ regenerateToken: true }),
+        body: JSON.stringify({ regenerateToken: true, targetTraderId: targetUser.traderId, accountId: targetUser.journalAccountId || targetUser.id }),
       });
       if (res.ok) {
-        setStatusMsg('Rotated API Sync Token. Re-download your MT5 EA or Python script with the new token.');
+        setStatusMsg('Rotated API Sync Token. Re-download your MT5 EA or Python script for this account with the new token.');
         await onUpdated();
       }
     } finally {
@@ -415,8 +418,9 @@ export default function SettingsSyncView({
             </div>
             <p className="text-xs text-[#8d94a5]">
               Attach once to MetaTrader 5 so every open position, SL/TP edit, and closed trade syncs
-              automatically with zero manual exporting. Your personal token is pre-filled inside both
-              downloads below.
+              automatically with zero manual exporting. The token for this account is pre-filled inside both
+              downloads below. Use each download only with its matching MT5 account; download a separate
+              script for every journal account and stop it before switching MT5 logins.
             </p>
             <div className="bg-[#090b10] border border-[#262b38] rounded-xl p-3 font-mono-num text-[11px] text-[#d9d4c8] space-y-1.5">
               <div>
@@ -606,7 +610,7 @@ export default function SettingsSyncView({
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-rose-500/35 text-xs text-rose-300 hover:bg-rose-500/10"
           >
             <Trash2 className="w-3.5 h-3.5" />
-            Wipe Desk Trades
+            Wipe This Account’s Trades
           </button>
         </div>
       </div>

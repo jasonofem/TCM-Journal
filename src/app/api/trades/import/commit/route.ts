@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentUser } from '@/lib/auth';
 import {
   createImportBatchRecord,
+  getAccount,
   createTradeRecord,
   getUserByTraderId,
   listTradesByUser,
@@ -30,6 +31,7 @@ export async function POST(req: NextRequest) {
       sourceType?: string;
       timezoneOffsetHours?: number;
       targetTraderId?: string;
+      accountId?: string;
       items?: CommitItemInput[];
     };
 
@@ -45,6 +47,8 @@ export async function POST(req: NextRequest) {
       targetUser = found;
     }
 
+    const account = await getAccount(targetUser.id, body.accountId);
+    if (!account) return NextResponse.json({ error: 'Account not found' }, { status: 404 });
     const items = Array.isArray(body.items) ? body.items : [];
     const selectedItems = items.filter((item) => item.include !== false && item.candidate);
 
@@ -61,7 +65,7 @@ export async function POST(req: NextRequest) {
         : targetUser.timezoneOffsetHours;
 
     // Server-side re-deduplication right before DB write guarantees idempotency even under double-click!
-    const existingTrades = await listTradesByUser(targetUser.id);
+    const existingTrades = await listTradesByUser(targetUser.id, account.id);
     const reclassified: ClassifiedImportRow[] = classifyImportedTrades(
       selectedItems.map((i) => i.candidate),
       existingTrades,
@@ -73,6 +77,7 @@ export async function POST(req: NextRequest) {
 
     const batch = await createImportBatchRecord({
       userId: targetUser.id,
+      accountId: account.id,
       fileName,
       sourceType,
       totalParsed: items.length,
@@ -135,6 +140,7 @@ export async function POST(req: NextRequest) {
           },
           {
             importBatchId: batch.id,
+            accountId: account.id,
             timezoneOffsetHours: tzOffset,
           }
         );

@@ -15,7 +15,14 @@ export type TradeSource =
   | 'webhook'
   | 'example';
 
+export interface JournalAccount {
+  id: string; userId: string; accountName: string; accountNumber: string | null;
+  initialCapital: number; currency: string; defaultRiskPct: number; breakevenThreshold: number;
+  dailyLossLimitPct: number; timezoneOffsetHours: number; apiToken: string; createdAt: string;
+}
+
 export interface UserProfile {
+  journalAccountId?: string;
   id: string;
   traderId: string;
   name: string;
@@ -37,6 +44,7 @@ export interface UserProfile {
 }
 
 export interface TradeRecord {
+  accountId?: string;
   id: string;
   userId: string;
   sn: number;
