@@ -103,8 +103,9 @@ export function TradeFormModal({
     setError(null);
     setSaving(true);
 
-    const payload: TradeInput & { targetTraderId?: string } = {
+    const payload: TradeInput & { targetTraderId?: string; accountId?: string } = {
       targetTraderId: targetUser.traderId,
+      accountId: targetUser.journalAccountId || targetUser.id,
       pair,
       position,
       setup,

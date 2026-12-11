@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentUser } from '@/lib/auth';
-import { getUserByTraderId, listTradesByUser } from '@/lib/db';
+import { getUserByTraderId, listTradesByUser, getAccount, accountProfile } from '@/lib/db';
 import { buildTraderWorkbookBuffer } from '@/lib/excel-export';
 import { computeJournalMetrics } from '@/lib/trading-math';
 
@@ -23,7 +23,10 @@ export async function GET(req: NextRequest) {
     targetUser = found;
   }
 
-  const rawTrades = await listTradesByUser(targetUser.id);
+  const account = await getAccount(targetUser.id, req.nextUrl.searchParams.get('accountId'));
+  if (!account) return NextResponse.json({ error: 'Account not found' }, { status: 404 });
+  targetUser = accountProfile(targetUser, account);
+  const rawTrades = await listTradesByUser(targetUser.id, account.id);
   const { computedTrades, metrics } = computeJournalMetrics(rawTrades, {
     initialCapital: targetUser.initialCapital,
     defaultRiskPct: targetUser.defaultRiskPct,

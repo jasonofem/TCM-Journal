@@ -3,7 +3,7 @@ import {
   createImportBatchRecord,
   createTradeRecord,
   dbQuery,
-  getUserByApiToken,
+  accountByToken, getUserById, accountProfile,
   listTradesByUser,
   updateTradeRecord,
 } from '@/lib/db';
@@ -31,11 +31,13 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const user = await getUserByApiToken(token);
-  if (!user || !user.isActive) {
+  const account = await accountByToken(token);
+  const owner = account ? await getUserById(account.userId) : null;
+  if (!owner || !owner.isActive || !account) {
     return NextResponse.json({ error: 'Invalid or inactive sync token.' }, { status: 403 });
   }
 
+  const user = accountProfile(owner, account);
   try {
     const contentType = req.headers.get('content-type') || '';
     const rawBody = await req.text();
@@ -61,7 +63,7 @@ export async function POST(req: NextRequest) {
     }
 
     const parsed = parsePastedOrTextReport(reportText, fileName, user.timezoneOffsetHours);
-    const existing = await listTradesByUser(user.id);
+    const existing = await listTradesByUser(user.id, account.id);
     const existingById = new Map(existing.map((t) => [t.id, t]));
     const rows = classifyImportedTrades(parsed.trades, existing, {
       setup: 'H1 5050 Bounce',
@@ -82,6 +84,7 @@ export async function POST(req: NextRequest) {
     const batch = hasChanges
       ? await createImportBatchRecord({
           userId: user.id,
+          accountId: account.id,
           fileName,
           sourceType: 'webhook',
           totalParsed: rows.length,
@@ -124,7 +127,7 @@ export async function POST(req: NextRequest) {
             notes: c.notes,
             source: 'webhook',
           },
-          { importBatchId: batch?.id ?? null, timezoneOffsetHours: user.timezoneOffsetHours }
+          { accountId: account.id, importBatchId: batch?.id ?? null, timezoneOffsetHours: user.timezoneOffsetHours }
         );
         insertedCount++;
       } else if (row.action === 'UPDATE_CLOSE' && row.matchedTradeId) {
@@ -178,6 +181,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       ok: true,
       traderId: user.traderId,
+      accountId: account.id,
       detectedFormat: parsed.detectedFormat,
       insertedCount,
       updatedCount,

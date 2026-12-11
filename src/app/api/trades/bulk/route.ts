@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentUser } from '@/lib/auth';
 import {
   createTradeRecord,
+  getAccount,
   deleteTradesByUser,
   getUserByTraderId,
   listTradesByUser,
@@ -20,6 +21,7 @@ export async function POST(req: NextRequest) {
     const body = (await req.json()) as {
       action: 'load_examples' | 'wipe_examples' | 'wipe_all' | 'restore_json';
       targetTraderId?: string;
+      accountId?: string;
       jsonPayload?: string;
     };
 
@@ -35,8 +37,11 @@ export async function POST(req: NextRequest) {
       targetUser = found;
     }
 
+    const account = await getAccount(targetUser.id, body.accountId);
+    if (!account) return NextResponse.json({ error: 'Account not found' }, { status: 404 });
+
     if (body.action === 'load_examples') {
-      const existing = await listTradesByUser(targetUser.id);
+      const existing = await listTradesByUser(targetUser.id, account.id);
       let added = 0;
       for (const ex of EXAMPLE_TRADES) {
         const dup = existing.some(
@@ -47,7 +52,7 @@ export async function POST(req: NextRequest) {
         );
         if (!dup) {
           await createTradeRecord(targetUser.id, ex, {
-            timezoneOffsetHours: targetUser.timezoneOffsetHours,
+            accountId: account.id, timezoneOffsetHours: account.timezoneOffsetHours,
           });
           added++;
         }
@@ -56,12 +61,12 @@ export async function POST(req: NextRequest) {
     }
 
     if (body.action === 'wipe_examples') {
-      const deleted = await deleteTradesByUser(targetUser.id, true);
+      const deleted = await deleteTradesByUser(targetUser.id, true, account.id);
       return NextResponse.json({ ok: true, deleted });
     }
 
     if (body.action === 'wipe_all') {
-      const deleted = await deleteTradesByUser(targetUser.id, false);
+      const deleted = await deleteTradesByUser(targetUser.id, false, account.id);
       return NextResponse.json({ ok: true, deleted });
     }
 
@@ -71,7 +76,7 @@ export async function POST(req: NextRequest) {
         'backup.json',
         targetUser.timezoneOffsetHours
       );
-      const existing = await listTradesByUser(targetUser.id);
+      const existing = await listTradesByUser(targetUser.id, account.id);
       const rows = classifyImportedTrades(parsed.trades, existing, {
         setup: 'H1 5050 Bounce',
         timeframe: 'H1',
@@ -104,7 +109,7 @@ export async function POST(req: NextRequest) {
               mistakes: r.candidate.mistakes,
               source: 'json_import',
             },
-            { timezoneOffsetHours: targetUser.timezoneOffsetHours }
+            { accountId: account.id, timezoneOffsetHours: account.timezoneOffsetHours }
           );
           inserted++;
         }
